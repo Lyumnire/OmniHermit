@@ -1,0 +1,48 @@
+# AI 工作站标准依赖（不含 llama-cpp-python 和 torch）
+# torch 需要根据 CUDA 版本单独安装，llama-cpp-python 由 setup_env.py 智能安装
+
+# Web UI
+gradio>=4.0
+uvicorn>=0.20
+
+# LLM / Transformers
+# Qwen3.5 (model_type: qwen3_5) 需要 transformers main 分支
+# 安装：export https_proxy=http://127.0.0.1:7897 && pip install git+https://github.com/huggingface/transformers.git
+# 必须配套安装兼容的 huggingface_hub 和 tokenizers
+transformers>=5.13.0.dev0
+huggingface_hub>=1.5.0,<2.0
+tokenizers>=0.22.0,<=0.23.0
+accelerate>=0.30
+safetensors>=0.4
+
+# 图像 / 视频生成
+diffusers>=0.35.2
+pillow>=10.0
+
+# 文档解析
+pypdf>=3.0
+python-docx>=1.0
+beautifulsoup4>=4.12
+
+# 音频处理
+soundfile>=0.12
+numpy>=1.24
+scipy>=1.10
+
+# 视频编码
+imageio>=2.30
+imageio-ffmpeg>=0.4
+
+# TTS
+qwen-tts>=0.1
+
+# 网络 / API
+fastapi>=0.100
+httpx>=0.25
+pydantic>=2.0
+
+# 数据库 & 认证
+sqlalchemy>=2.0
+aiosqlite>=0.20
+python-jose[cryptography]>=3.3
+bcrypt>=4.0

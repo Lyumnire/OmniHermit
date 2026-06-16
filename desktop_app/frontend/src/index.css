@@ -1,0 +1,314 @@
+@import "tailwindcss";
+
+/* ================================================================
+   Design System — Liquid Crystal
+   ================================================================ */
+
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.42);
+  --glass-border: rgba(255, 255, 255, 0.5);
+  --glass-blur: 24px;
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.04);
+  --glow-input: 0 0 0 1px rgba(255,255,255,0.5), 0 4px 24px rgba(0,0,0,0.06), 0 12px 40px rgba(0,0,0,0.04);
+  --glow-input-focus: 0 0 0 1px rgba(148,163,184,0.3), 0 4px 24px rgba(0,0,0,0.08), 0 12px 40px rgba(0,0,0,0.06);
+  --radius-panel: 16px;
+  --radius-pill: 20px;
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ================================================================
+   Reset & Base
+   ================================================================ */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root {
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: linear-gradient(145deg, #f0f2f5 0%, #e8ecf1 40%, #f5f0f2 100%);
+  color: #1e293b;
+}
+
+/* ================================================================
+   Scrollbar — Refined
+   ================================================================ */
+
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+/* ================================================================
+   Selection
+   ================================================================ */
+
+::selection {
+  background: rgba(100, 116, 139, 0.15);
+  color: inherit;
+}
+
+/* ================================================================
+   Glass Surfaces
+   ================================================================ */
+
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.glass-subtle {
+  background: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* ================================================================
+   Typography — AI Body (Markdown)
+   ================================================================ */
+
+.md-body {
+  line-height: 1.75;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+  color: #1e293b;
+}
+
+.md-body p {
+  margin: 0.5em 0;
+}
+
+.md-body p:first-child { margin-top: 0; }
+.md-body p:last-child { margin-bottom: 0; }
+
+.md-body strong {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.md-body em {
+  color: #475569;
+  font-style: italic;
+}
+
+/* ---- Code Block ---- */
+
+.md-body pre {
+  background: #0c0f1a;
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  margin: 0.8em 0;
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.md-body pre code {
+  font-family: 'SF Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: #e2e8f0;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+.md-body code:not(pre code) {
+  background: rgba(15, 23, 42, 0.06);
+  color: #334155;
+  padding: 0.15em 0.45em;
+  border-radius: 6px;
+  font-size: 0.87em;
+  font-family: 'SF Mono', 'JetBrains Mono', 'Consolas', monospace;
+}
+
+/* ---- Lists ---- */
+
+.md-body ul, .md-body ol {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+
+.md-body li {
+  margin: 0.3em 0;
+  line-height: 1.7;
+}
+
+.md-body li::marker { color: #94a3b8; }
+
+/* ---- Links ---- */
+
+.md-body a {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: rgba(37, 99, 235, 0.3);
+  transition: text-decoration-color 0.2s ease;
+}
+
+.md-body a:hover {
+  text-decoration-color: rgba(37, 99, 235, 0.8);
+}
+
+/* ---- Table ---- */
+
+.md-body table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  width: 100%;
+  font-size: 0.9em;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.md-body th {
+  background: rgba(15, 23, 42, 0.04);
+  font-weight: 600;
+  text-align: left;
+}
+
+.md-body th, .md-body td {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  padding: 0.5em 0.75em;
+}
+
+.md-body tr:nth-child(even) {
+  background: rgba(15, 23, 42, 0.02);
+}
+
+/* ---- Blockquote ---- */
+
+.md-body blockquote {
+  border-left: 3px solid rgba(148, 163, 184, 0.4);
+  padding-left: 1em;
+  color: #64748b;
+  margin: 0.8em 0;
+  font-style: italic;
+}
+
+/* ---- Headings ---- */
+
+.md-body h1, .md-body h2, .md-body h3 {
+  font-weight: 600;
+  color: #0f172a;
+  margin: 1.2em 0 0.5em;
+  line-height: 1.4;
+}
+
+.md-body h1 { font-size: 1.3em; }
+.md-body h2 { font-size: 1.15em; }
+.md-body h3 { font-size: 1.05em; }
+
+.md-body hr {
+  border: none;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  margin: 1.5em 0;
+}
+
+.md-body ul { list-style: disc; }
+.md-body ol { list-style: decimal; }
+
+/* ================================================================
+   Header Model Selector — 默认隐藏箭头，hover 显示
+   ================================================================ */
+
+.group\/select svg {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.group\/select:hover svg {
+  opacity: 1;
+}
+
+/* Model selector dropdown items hover */
+[data-slot="select-item"]:hover {
+  background: rgba(15, 23, 42, 0.05) !important;
+}
+
+/* ================================================================
+   Centering — 强制 w-full 容器的子元素居中
+   ================================================================ */
+
+/* 确保 w-full + max-w + mx-auto 在 flex 环境下正确居中 */
+.center-column {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* ================================================================
+   Animations
+   ================================================================ */
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.4s var(--ease-smooth) both;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s var(--ease-smooth) both;
+}
+
+.animate-scale-in {
+  animation: scale-in 0.25s var(--ease-smooth) both;
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+/* Stagger delays for children */
+.stagger-1 { animation-delay: 0.05s; }
+.stagger-2 { animation-delay: 0.1s; }
+.stagger-3 { animation-delay: 0.15s; }
+.stagger-4 { animation-delay: 0.2s; }
+
+/* Message entrance */
+.msg-enter {
+  animation: fade-in-up 0.35s var(--ease-smooth) both;
+}
+
+/* Streaming cursor */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.cursor-blink {
+  animation: blink 1s ease-in-out infinite;
+}
