@@ -32,6 +32,7 @@ import { api } from '@/lib/api_client';
 interface GeneratedImage {
   id: string;
   base64: string;
+  imageUrl?: string;  // 历史图片通过 URL 加载
   width: number;
   height: number;
   prompt: string;
@@ -541,7 +542,7 @@ const AiMessage = memo(function AiMessage({ msg }: { msg: Message }) {
   const handleDownload = useCallback(() => {
     if (!item) return;
     const a = document.createElement('a');
-    a.href = `data:image/png;base64,${item.base64}`;
+    a.href = item.imageUrl || `data:image/png;base64,${item.base64}`;
     a.download = `omnihermit_${item.id}.png`;
     a.click();
     setDownloaded(true);
@@ -597,7 +598,7 @@ const AiMessage = memo(function AiMessage({ msg }: { msg: Message }) {
             /* 生成完成：最终图 + 标签 */
             <>
               <img
-                src={`data:image/png;base64,${item.base64}`}
+                src={item.imageUrl || `data:image/png;base64,${item.base64}`}
                 alt={item.prompt}
                 style={{ width: '100%', display: 'block', aspectRatio: `${item.width} / ${item.height}`, objectFit: 'cover' }}
               />
@@ -1120,7 +1121,14 @@ function GenState({
 // ImageGenView — 主组件
 // ------------------------------------------------------------------
 
-export function ImageGenView({ model }: { model: string }) {
+export function ImageGenView({
+  model,
+  currentSessionId, onSessionCreated,
+}: {
+  model: string;
+  currentSessionId: number | null;
+  onSessionCreated: (id: number) => void;
+}) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [generating, setGenerating] = useState(false);
   const [params, setParams] = useState<ImageParams>(DEFAULT_PARAMS);
@@ -1129,9 +1137,62 @@ export function ImageGenView({ model }: { model: string }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // 会话 ID ref
+  const sessionIdRef = useRef<number | null>(currentSessionId);
+  sessionIdRef.current = currentSessionId;
+
   // 分别存储正向/反向已输入的内容，互不干扰
   const positiveInputRef = useRef('');
   const negativeInputRef = useRef('');
+
+  // 当 currentSessionId 真正变化时（非 generating 触发），加载历史消息
+  const prevSessionRef = useRef<number | null>(currentSessionId);
+  useEffect(() => {
+    if (currentSessionId === prevSessionRef.current && messages.length > 0) return;
+    prevSessionRef.current = currentSessionId;
+
+    if (!currentSessionId || generating) {
+      if (!currentSessionId) setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    api.getSessionMessages(currentSessionId).then((data) => {
+      if (cancelled) return;
+      const restored: Message[] = data.messages.map((m) => {
+        const msg: Message = {
+          id: uid(),
+          role: m.role as 'user' | 'assistant',
+          content: m.content,
+        };
+        // 从 metadata 恢复图片数据
+        if (m.role === 'assistant' && m.metadata?.image_path) {
+          const meta = m.metadata;
+          msg.imageData = {
+            id: uid(),
+            base64: '',  // 通过 URL 加载
+            imageUrl: meta.image_path as string,
+            width: (meta.width as number) || 0,
+            height: (meta.height as number) || 0,
+            prompt: '',
+            negativePrompt: (meta.negative_prompt as string) || '',
+            timestamp: m.created_at ? new Date(m.created_at).getTime() : Date.now(),
+            params: {
+              steps: (meta.steps as number) || 30,
+              guidanceScale: (meta.guidance_scale as number) || 7.5,
+              width: (meta.width as number) || 512,
+              height: (meta.height as number) || 512,
+              sampler: (meta.sampler as string) || 'default',
+              seed: (meta.seed as number) || -1,
+            },
+            actualSeed: (meta.seed as number) || 0,
+          };
+        }
+        return msg;
+      });
+      setMessages(restored);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentSessionId, generating]);
 
   // 自动滚动到底部
   const scrollToBottom = useCallback(() => {
@@ -1164,6 +1225,19 @@ export function ImageGenView({ model }: { model: string }) {
     }
     const finalPrompts = { positive: positiveInputRef.current, negative: negativeInputRef.current };
 
+    // 如果没有当前会话，自动创建
+    let activeSessionId = sessionIdRef.current;
+    if (!activeSessionId) {
+      try {
+        const session = await api.createSession(text.slice(0, 50) || 'AI 绘图', 'image', model);
+        activeSessionId = session.id;
+        sessionIdRef.current = session.id;
+        onSessionCreated(session.id);
+      } catch {
+        // 创建会话失败不阻断生成
+      }
+    }
+
     // 添加用户消息 + AI 空消息
     const userMsgId = uid();
     const aiMsgId = uid();
@@ -1191,6 +1265,7 @@ export function ImageGenView({ model }: { model: string }) {
         params.sampler,
         params.seed,
         abortController.signal,
+        activeSessionId,
       )) {
         if (event.type === 'progress') {
           // 更新 AI 消息的预览
@@ -1238,7 +1313,7 @@ export function ImageGenView({ model }: { model: string }) {
       setGenerating(false);
       abortRef.current = null;
     }
-  }, [currentInput, generating, model, promptMode, params]);
+  }, [currentInput, generating, model, promptMode, params, onSessionCreated]);
 
   const shared = {
     generating,

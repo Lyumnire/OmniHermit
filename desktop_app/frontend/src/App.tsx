@@ -1,15 +1,24 @@
 /**
  * App — 根组件：加载模型 → 渲染 Layout → 切换模态视图。
+ *
+ * 管理：
+ * - 模态切换
+ * - 会话列表（按模态分组）
+ * - 当前会话 ID
+ * - 登录弹窗
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { ImageIcon, Video, Mic } from 'lucide-react';
-import { Layout, type Modality } from './components/Layout';
+import { Layout, type Modality, type SessionEntry } from './components/Layout';
 import { ChatView } from './components/ChatView';
 import { ImageGenView } from './components/ImageGenView';
 import { VideoGenView } from './components/VideoGenView';
 import { TtsView } from './components/TtsView';
+import { AuthDialog } from './components/AuthDialog';
 import { useModels } from './hooks/useModels';
+import { useAuth } from './context/AuthContext';
+import { api } from './lib/api_client';
 
 const MODALITY_META: Record<Modality, { title: string; subtitle: string; icon: typeof ImageIcon }> = {
   llm: { title: '智能对话', subtitle: '与 AI 畅聊无限可能', icon: ImageIcon },
@@ -43,17 +52,75 @@ function Placeholder({ modality }: { modality: Modality }) {
 }
 
 export default function App() {
+  const { user, logout } = useAuth();
   const { models, loading } = useModels();
   const [modality, setModality] = useState<Modality>('llm');
   const [selectedModel, setSelectedModel] = useState('');
 
+  // 会话状态
+  const [sessions, setSessions] = useState<SessionEntry[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
+
+  // 登录弹窗
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+
   const currentModels = models[modality] || {};
   const modelNames = Object.keys(currentModels);
+
+  // --- 会话管理 ---
+
+  /** 拉取当前模态的会话列表 */
+  const fetchSessions = useCallback(async () => {
+    if (!user) { setSessions([]); return; }
+    try {
+      const list = await api.getSessions(modality);
+      setSessions(list);
+    } catch {
+      // 静默失败
+    }
+  }, [user, modality]);
+
+  // 模态切换或登录状态变化时刷新会话列表
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  /** 选择历史会话 */
+  const handleSessionSelect = useCallback((id: number) => {
+    setCurrentSessionId(id);
+  }, []);
+
+  /** 删除会话 */
+  const handleSessionDelete = useCallback(async (id: number) => {
+    try {
+      await api.deleteSession(id);
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      if (currentSessionId === id) {
+        setCurrentSessionId(null);
+      }
+    } catch {
+      // 静默失败
+    }
+  }, [currentSessionId]);
+
+  /** 新对话：重置 currentSessionId */
+  const handleNewChat = useCallback(() => {
+    setCurrentSessionId(null);
+  }, []);
+
+  /** 子组件创建新会话后的回调 */
+  const handleSessionCreated = useCallback((newId: number) => {
+    setCurrentSessionId(newId);
+    fetchSessions();
+  }, [fetchSessions]);
+
+  // --- 模态切换 ---
 
   const handleModalityChange = (m: Modality) => {
     setModality(m);
     const names = Object.keys(models[m] || {});
     setSelectedModel(names[0] || '');
+    setCurrentSessionId(null); // 切模态时重置会话
   };
 
   // 模型列表加载完成后自动选中第一个
@@ -66,27 +133,63 @@ export default function App() {
   const view = () => {
     switch (modality) {
       case 'llm':
-        return <ChatView model={selectedModel} models={models} />;
+        return (
+          <ChatView
+            model={selectedModel}
+            models={models}
+            currentSessionId={currentSessionId}
+            onSessionCreated={handleSessionCreated}
+          />
+        );
       case 'image':
-        return <ImageGenView model={selectedModel} />;
+        return (
+          <ImageGenView
+            model={selectedModel}
+            currentSessionId={currentSessionId}
+            onSessionCreated={handleSessionCreated}
+          />
+        );
       case 'video':
-        return <VideoGenView model={selectedModel} />;
+        return (
+          <VideoGenView
+            model={selectedModel}
+            currentSessionId={currentSessionId}
+            onSessionCreated={handleSessionCreated}
+          />
+        );
       case 'tts':
-        return <TtsView model={selectedModel} />;
+        return (
+          <TtsView
+            model={selectedModel}
+            currentSessionId={currentSessionId}
+            onSessionCreated={handleSessionCreated}
+          />
+        );
       default:
         return <Placeholder modality={modality} />;
     }
   };
 
   return (
-    <Layout
-      activeModality={modality}
-      onModalityChange={handleModalityChange}
-      models={currentModels}
-      selectedModel={selectedModel}
-      onModelChange={setSelectedModel}
-    >
-      {view()}
-    </Layout>
+    <>
+      <Layout
+        activeModality={modality}
+        onModalityChange={handleModalityChange}
+        models={currentModels}
+        selectedModel={selectedModel}
+        onModelChange={setSelectedModel}
+        sessions={sessions}
+        currentSessionId={currentSessionId}
+        onSessionSelect={handleSessionSelect}
+        onSessionDelete={handleSessionDelete}
+        onNewChat={handleNewChat}
+        user={user}
+        onLoginClick={() => setAuthDialogOpen(true)}
+        onLogout={logout}
+      >
+        {view()}
+      </Layout>
+      <AuthDialog open={authDialogOpen} onOpenChange={setAuthDialogOpen} />
+    </>
   );
 }

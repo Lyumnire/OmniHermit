@@ -1197,7 +1197,14 @@ function HistoryState({
 // TtsView — 主组件
 // ------------------------------------------------------------------
 
-export function TtsView({ model }: { model: string }) {
+export function TtsView({
+  model,
+  currentSessionId, onSessionCreated,
+}: {
+  model: string;
+  currentSessionId: number | null;
+  onSessionCreated: (id: number) => void;
+}) {
   const [history, setHistory] = useState<TtsHistoryItem[]>([]);
   const [generating, setGenerating] = useState(false);
   const [input, setInput] = useState('');
@@ -1207,6 +1214,39 @@ export function TtsView({ model }: { model: string }) {
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const errorTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // 会话 ID ref
+  const sessionIdRef = useRef<number | null>(currentSessionId);
+  sessionIdRef.current = currentSessionId;
+
+  // 当 currentSessionId 真正变化时（非 generating 触发），加载历史消息
+  const prevSessionRef = useRef<number | null>(currentSessionId);
+  useEffect(() => {
+    if (currentSessionId === prevSessionRef.current && history.length > 0) return;
+    prevSessionRef.current = currentSessionId;
+
+    if (!currentSessionId || generating) {
+      if (!currentSessionId) setHistory([]);
+      return;
+    }
+    let cancelled = false;
+    api.getSessionMessages(currentSessionId).then((data) => {
+      if (cancelled) return;
+      const restored: TtsHistoryItem[] = data.messages
+        .filter((m) => m.role === 'assistant' && m.metadata?.audio_path)
+        .map((m) => ({
+          id: uid(),
+          text: m.content,
+          language: (m.metadata?.language as string) || 'zh',
+          speed: (m.metadata?.speed as number) || 1.0,
+          audioUrl: (m.metadata?.audio_path as string) || '',
+          refAudioName: undefined,
+          timestamp: m.created_at ? new Date(m.created_at).getTime() : Date.now(),
+        }));
+      setHistory(restored);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentSessionId, generating]);
 
   // 自动滚动到底部
   useEffect(() => {
@@ -1252,6 +1292,19 @@ export function TtsView({ model }: { model: string }) {
     // 检查参考音频是否还在上传
     if (refAudio?.uploading) return;
 
+    // 如果没有当前会话，自动创建
+    let activeSessionId = sessionIdRef.current;
+    if (!activeSessionId) {
+      try {
+        const session = await api.createSession(text.slice(0, 50) || '语音克隆', 'tts', model);
+        activeSessionId = session.id;
+        sessionIdRef.current = session.id;
+        onSessionCreated(session.id);
+      } catch {
+        // 创建会话失败不阻断生成
+      }
+    }
+
     setGenerating(true);
     setInput('');
 
@@ -1263,6 +1316,7 @@ export function TtsView({ model }: { model: string }) {
         speed,
         'default',
         refAudio?.serverPath,
+        activeSessionId,
       );
 
       const audioUrl = URL.createObjectURL(blob);
@@ -1288,7 +1342,7 @@ export function TtsView({ model }: { model: string }) {
     } finally {
       setGenerating(false);
     }
-  }, [input, generating, model, language, speed, refAudio]);
+  }, [input, generating, model, language, speed, refAudio, onSessionCreated]);
 
   const shared = {
     generating,

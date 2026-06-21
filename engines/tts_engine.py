@@ -9,6 +9,57 @@ from typing import Any
 import numpy as np
 import torch
 
+# ------------------------------------------------------------------
+# Monkey-patch: transformers 5.13+ 兼容补丁
+# ------------------------------------------------------------------
+
+# 1) check_model_inputs: transformers 5.13 签名是 check_model_inputs(tie_last_hidden_states=True)
+#    返回 wrapped_fn(func) 装饰器。qwen_tts 用 @check_model_inputs() 需要兼容。
+#    同时保留 **kwargs 透传，避免影响 diffusers 等其他模块。
+try:
+    from transformers.utils.generic import check_model_inputs as _orig_check_model_inputs
+
+    def _compat_check_model_inputs(func=None, **kwargs):
+        if func is None:
+            # @check_model_inputs() → 调用无参版，返回 wrapped_fn 装饰器
+            return _orig_check_model_inputs(**kwargs)
+        # @check_model_inputs → 直接传 func 给装饰器
+        return _orig_check_model_inputs(**kwargs)(func)
+
+    import transformers.utils.generic
+    transformers.utils.generic.check_model_inputs = _compat_check_model_inputs
+except ImportError:
+    pass
+
+# 2) PreTrainedConfig: 新版对缺失属性抛 AttributeError，旧版返回 None/默认值
+try:
+    from transformers import PreTrainedConfig as _PTC
+    _orig_getattr = _PTC.__getattr__ if hasattr(_PTC, '__getattr__') else None
+
+    def _compat_getattr(self, key):
+        _TOKEN_DEFAULTS = {
+            "pad_token_id", "eos_token_id", "bos_token_id",
+            "unk_token_id", "sep_token_id", "cls_token_id",
+            "mask_token_id", "pad_token", "eos_token", "bos_token",
+        }
+        if key in _TOKEN_DEFAULTS:
+            return None
+        if _orig_getattr:
+            return _orig_getattr(self, key)
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{key}'")
+
+    _PTC.__getattr__ = _compat_getattr
+except (ImportError, AttributeError):
+    pass
+
+# 3) ROPE_INIT_FUNCTIONS: 新版移除了 'default' key，但 qwen_tts 配置用 rope_type='default'
+try:
+    from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS
+    if 'default' not in ROPE_INIT_FUNCTIONS:
+        ROPE_INIT_FUNCTIONS['default'] = ROPE_INIT_FUNCTIONS['linear']
+except (ImportError, KeyError):
+    pass
+
 from engines.base_engine import BaseModelEngine
 
 logger = logging.getLogger(__name__)
@@ -296,11 +347,18 @@ class TTSEngine(BaseModelEngine):
         return _MODEL_BASE
 
     @staticmethod
-    def _normalize_audio(audio: np.ndarray) -> np.ndarray:
-        """归一化音频到 [-1, 1] 范围。"""
-        audio = audio.astype(np.float32)
+    def _normalize_audio(audio) -> np.ndarray:
+        """归一化音频到 [-1, 1] 范围。确保输出为 CPU numpy float32。"""
+        # 兼容 torch tensor → numpy
+        if hasattr(audio, 'cpu'):
+            audio = audio.cpu()
+        if hasattr(audio, 'numpy'):
+            audio = audio.numpy()
+        if hasattr(audio, 'detach'):
+            audio = audio.detach()
+        audio = np.asarray(audio, dtype=np.float32).flatten()
         peak = np.abs(audio).max()
-        if peak > 1.0:
+        if peak > 1e-6:
             audio = audio / peak
         return audio
 

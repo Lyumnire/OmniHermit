@@ -99,6 +99,7 @@ desktop.ini
 # Database & runtime data
 # ---------------------------------------------------------------------------
 data/*.db
+data/generated/
 *.sqlite
 *.sqlite3
 

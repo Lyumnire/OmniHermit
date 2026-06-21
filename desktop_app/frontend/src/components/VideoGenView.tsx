@@ -575,7 +575,14 @@ function ChatState({
 // VideoGenView — 主组件
 // ------------------------------------------------------------------
 
-export function VideoGenView({ model }: { model: string }) {
+export function VideoGenView({
+  model,
+  currentSessionId, onSessionCreated,
+}: {
+  model: string;
+  currentSessionId: number | null;
+  onSessionCreated: (id: number) => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [generating, setGenerating] = useState(false);
   const [params, setParams] = useState<VideoParams>(DEFAULT_PARAMS);
@@ -583,6 +590,33 @@ export function VideoGenView({ model }: { model: string }) {
   const [refImage, setRefImage] = useState<RefImage | null>(null);
   const [currentInput, setCurrentInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 会话 ID ref
+  const sessionIdRef = useRef<number | null>(currentSessionId);
+  sessionIdRef.current = currentSessionId;
+
+  // 当 currentSessionId 真正变化时（非 generating 触发），加载历史消息
+  const prevSessionRef = useRef<number | null>(currentSessionId);
+  useEffect(() => {
+    if (currentSessionId === prevSessionRef.current && messages.length > 0) return;
+    prevSessionRef.current = currentSessionId;
+
+    if (!currentSessionId || generating) {
+      if (!currentSessionId) setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    api.getSessionMessages(currentSessionId).then((data) => {
+      if (cancelled) return;
+      const restored: ChatMessage[] = data.messages.map((m) => ({
+        id: uid(),
+        role: m.role as 'user' | 'assistant',
+        content: m.content,
+      }));
+      setMessages(restored);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentSessionId, generating]);
 
   // 自动滚动到底部
   useEffect(() => {
@@ -621,6 +655,19 @@ export function VideoGenView({ model }: { model: string }) {
     if (refImage?.uploading) return;
     if (videoMode === 'i2v' && !refImage?.serverPath) return;
 
+    // 如果没有当前会话，自动创建
+    let activeSessionId = sessionIdRef.current;
+    if (!activeSessionId) {
+      try {
+        const session = await api.createSession(text.slice(0, 50) || '视频生成', 'video', model);
+        activeSessionId = session.id;
+        sessionIdRef.current = session.id;
+        onSessionCreated(session.id);
+      } catch {
+        // 创建会话失败不阻断生成
+      }
+    }
+
     const userMsgId = msgId();
     const assistantMsgId = msgId();
 
@@ -639,6 +686,7 @@ export function VideoGenView({ model }: { model: string }) {
         model, text,
         videoMode === 'i2v' ? refImage?.serverPath : undefined,
         params.numFrames, params.numInferenceSteps, params.fps, params.guidanceScale,
+        activeSessionId,
       );
 
       const blob = await api.getVideo(result.video_path);
@@ -662,7 +710,7 @@ export function VideoGenView({ model }: { model: string }) {
     } finally {
       setGenerating(false);
     }
-  }, [currentInput, generating, model, videoMode, refImage, params]);
+  }, [currentInput, generating, model, videoMode, refImage, params, onSessionCreated]);
 
   const shared = {
     generating, videoMode, onVideoModeSwitch: handleVideoModeSwitch,

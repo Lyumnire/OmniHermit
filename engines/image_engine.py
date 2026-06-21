@@ -54,14 +54,33 @@ from engines.base_engine import BaseModelEngine
 
 logger = logging.getLogger(__name__)
 
-# 兼容性补丁：transformers 4.44+ 移除了 CLIPTextModel.text_model，
-# 但 diffusers 的 from_single_file 和 LoRA 加载仍依赖此属性。
+# 兼容性补丁：transformers 5.13+ 的 CLIPTextModel 不再有 embeddings/encoder/final_layer_norm，
+# 它们移到了 self.text_model 下面。diffusers 的 from_single_file 直接访问 model.embeddings
+# 会报 AttributeError。统一加属性代理，让新旧版本都能正常工作。
 try:
     from transformers import CLIPTextModel as _CLIPTextModel
-    if not hasattr(_CLIPTextModel, "_text_model_patched"):
-        _CLIPTextModel.text_model = property(lambda self: self)
-        _CLIPTextModel._text_model_patched = True
-        logger.info("[ImageEngine] 已应用 CLIPTextModel.text_model 兼容补丁")
+    _has_direct = hasattr(_CLIPTextModel, "embeddings")
+
+    if not _has_direct:
+        # text_model 是实例属性（在 __init__ 中设置），不是类属性，所以用实例检测
+        _test_cfg = _CLIPTextModel.config_class() if hasattr(_CLIPTextModel, 'config_class') else None
+        _has_text_model = False
+        if _test_cfg:
+            try:
+                _has_text_model = hasattr(_CLIPTextModel(_test_cfg), "text_model")
+            except Exception:
+                pass
+
+        if _has_text_model:
+            # transformers 5.13+：实例有 text_model → 加属性代理
+            _CLIPTextModel.embeddings = property(lambda self: self.text_model.embeddings)
+            _CLIPTextModel.encoder = property(lambda self: self.text_model.encoder)
+            _CLIPTextModel.final_layer_norm = property(lambda self: self.text_model.final_layer_norm)
+            logger.info("[ImageEngine] 已应用 CLIPTextModel 属性代理补丁（5.13+）")
+        else:
+            # transformers 4.44~5.12：无 text_model → 加 text_model=self
+            _CLIPTextModel.text_model = property(lambda self: self)
+            logger.info("[ImageEngine] 已应用 CLIPTextModel.text_model 兼容补丁（4.44~5.12）")
 except ImportError:
     pass
 
@@ -112,6 +131,7 @@ try:
                 raise ValueError("You have to specify input_ids")
             input_shape = input_ids.size()
             input_ids = input_ids.view(-1, input_shape[-1])
+            # 属性代理已在上方补丁中设置，self.embeddings/encoder/final_layer_norm 可直接使用
             hidden_states = self.embeddings(input_ids=input_ids, position_ids=position_ids)
             # 使用旧版的 4D causal mask（与旧版 transformers 一致）
             causal_attention_mask = _create_4d_causal_attention_mask(
@@ -120,7 +140,6 @@ try:
             # 合并用户 attention_mask 和 causal mask
             if attention_mask is not None:
                 attention_mask = _prepare_4d_attention_mask(attention_mask, hidden_states.dtype)
-                # 如果用户提供了 mask，与 causal mask 合并
                 if causal_attention_mask is not None:
                     attention_mask = attention_mask + causal_attention_mask
             else:

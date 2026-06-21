@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import bcrypt as _bcrypt
 
-from core.database import User, Session, Message, get_db
+from core.database import User, Session, Message, UserConfig, get_db, get_user_config
 
 logger = logging.getLogger("auth_history")
 
@@ -34,7 +34,7 @@ logger = logging.getLogger("auth_history")
 
 SECRET_KEY = "omnihermit-secret-key-change-in-production"
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_HOURS = 24
+ACCESS_TOKEN_EXPIRE_HOURS = 24 * 30  # 30 天
 
 # ------------------------------------------------------------------
 # 密码哈希（直接使用 bcrypt，避免 passlib 兼容性问题）
@@ -93,20 +93,33 @@ async def get_current_user(
 ) -> User:
     """从 JWT token 解析当前用户。"""
     if credentials is None:
+        logger.warning("[Auth] 未提供认证令牌")
         raise HTTPException(401, "未提供认证令牌")
 
     token = credentials.credentials
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: int | None = payload.get("sub")
-        if user_id is None:
+        payload = jwt.decode(
+            token, SECRET_KEY, algorithms=[ALGORITHM],
+            options={"verify_sub": False},
+        )
+        raw_sub = payload.get("sub")
+        if raw_sub is None:
+            logger.warning("[Auth] Token 中无 sub 字段: %s", payload)
             raise HTTPException(401, "无效的认证令牌")
-    except JWTError:
+        user_id = int(raw_sub)
+    except (JWTError, ValueError) as e:
+        logger.warning("[Auth] JWT 解码失败: %s", e)
         raise HTTPException(401, "认证令牌已过期或无效")
 
-    result = await db.execute(select(User).where(User.id == int(user_id)))
-    user = result.scalar_one_or_none()
+    try:
+        result = await db.execute(select(User).where(User.id == int(user_id)))
+        user = result.scalar_one_or_none()
+    except Exception as e:
+        logger.error("[Auth] 数据库查询失败: %s", e, exc_info=True)
+        raise HTTPException(401, f"数据库错误: {e}")
+
     if user is None:
+        logger.warning("[Auth] 用户不存在: id=%s", user_id)
         raise HTTPException(401, "用户不存在")
     return user
 
@@ -135,7 +148,7 @@ async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):
     db.add(user)
     await db.flush()  # 获取 user.id
 
-    token = create_access_token({"sub": user.id})
+    token = create_access_token({"sub": str(user.id)})
     logger.info("[注册] 用户 %s (id=%d)", user.username, user.id)
 
     return {
@@ -154,7 +167,7 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
     if user is None or not verify_password(req.password, user.password_hash):
         raise HTTPException(401, "用户名或密码错误")
 
-    token = create_access_token({"sub": user.id})
+    token = create_access_token({"sub": str(user.id)})
     logger.info("[登录] 用户 %s (id=%d)", user.username, user.id)
 
     return {
@@ -283,3 +296,50 @@ async def delete_session(
     logger.info("[会话] 用户 %s 删除会话 #%d", user.username, session_id)
 
     return {"message": "会话已删除"}
+
+
+# ------------------------------------------------------------------
+# 路由：用户配置
+# ------------------------------------------------------------------
+
+@router.get("/system/config")
+async def get_config(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """获取当前用户的所有配置。"""
+    config = await get_user_config(db, user.id)
+    return {"config": config}
+
+
+class SaveConfigRequest(BaseModel):
+    configs: dict[str, str] = Field(..., description="要保存的配置 KV 对")
+
+
+@router.post("/system/config")
+async def save_config(
+    req: SaveConfigRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """批量保存用户配置（upsert）。"""
+    for key, value in req.configs.items():
+        # 查找是否已存在
+        result = await db.execute(
+            select(UserConfig).where(
+                UserConfig.user_id == user.id,
+                UserConfig.config_key == key,
+            )
+        )
+        existing = result.scalar_one_or_none()
+        if existing:
+            existing.config_value = value
+        else:
+            db.add(UserConfig(
+                user_id=user.id,
+                config_key=key,
+                config_value=value,
+            ))
+
+    logger.info("[配置] 用户 %s 保存 %d 项配置", user.username, len(req.configs))
+    return {"message": "配置已保存"}

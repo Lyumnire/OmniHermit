@@ -1,9 +1,10 @@
 """SQLAlchemy async database models and connection for OmniHermit.
 
 Tables:
-    users    — 用户认证
-    sessions — 按模态分组的对话
-    messages — 消息持久化（含多模态生成参数）
+    users       — 用户认证
+    sessions    — 按模态分组的对话
+    messages    — 消息持久化（含多模态生成参数）
+    user_config — 用户个性化配置（KV 存储）
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     event,
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -99,6 +101,20 @@ class Message(Base):
         return None
 
 
+class UserConfig(Base):
+    """用户个性化配置（KV 存储）。"""
+    __tablename__ = "user_config"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    config_key = Column(String(64), nullable=False)
+    config_value = Column(Text, nullable=False, default="")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "config_key", name="uq_user_config"),
+    )
+
+
 # ------------------------------------------------------------------
 # 引擎 & Session 工厂
 # ------------------------------------------------------------------
@@ -165,3 +181,55 @@ def write_message_sync(
         )
         conn.commit()
     sync_engine.dispose()
+
+
+# ------------------------------------------------------------------
+# 用户配置读写工具
+# ------------------------------------------------------------------
+
+def _get_sync_engine():
+    """获取同步 SQLAlchemy 引擎（复用连接配置）。"""
+    import sqlalchemy as _sa
+    sync_url = DATABASE_URL.replace("+aiosqlite", "")
+    return _sa.create_engine(sync_url, echo=False)
+
+
+def read_user_config_sync(user_id: int) -> dict[str, str]:
+    """同步读取用户所有配置 KV。"""
+    import sqlalchemy as _sa
+    sync_engine = _get_sync_engine()
+    with sync_engine.connect() as conn:
+        result = conn.execute(
+            _sa.text("SELECT config_key, config_value FROM user_config WHERE user_id = :uid"),
+            {"uid": user_id},
+        )
+        return {row[0]: row[1] for row in result}
+    sync_engine.dispose()
+
+
+def write_user_config_sync(user_id: int, configs: dict[str, str]) -> None:
+    """同步批量 upsert 用户配置。"""
+    import sqlalchemy as _sa
+    sync_engine = _get_sync_engine()
+    with sync_engine.connect() as conn:
+        for key, value in configs.items():
+            conn.execute(
+                _sa.text(
+                    "INSERT INTO user_config (user_id, config_key, config_value) "
+                    "VALUES (:uid, :key, :val) "
+                    "ON CONFLICT (user_id, config_key) DO UPDATE SET config_value = :val"
+                ),
+                {"uid": user_id, "key": key, "val": value},
+            )
+        conn.commit()
+    sync_engine.dispose()
+
+
+async def get_user_config(db: AsyncSession, user_id: int) -> dict[str, str]:
+    """异步读取用户所有配置 KV。"""
+    from sqlalchemy import select as _select
+    result = await db.execute(
+        _select(UserConfig).where(UserConfig.user_id == user_id)
+    )
+    rows = result.scalars().all()
+    return {row.config_key: row.config_value for row in rows}

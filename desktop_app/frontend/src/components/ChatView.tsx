@@ -14,6 +14,7 @@ import {
   memo, useCallback, useEffect, useRef, useState,
   type KeyboardEvent, type ChangeEvent, type DragEvent,
 } from 'react';
+
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -895,11 +896,23 @@ function ChatState({
 // ChatView — 状态机分发
 // ------------------------------------------------------------------
 
-export function ChatView({ model, models }: { model: string; models: ModelList }) {
+export function ChatView({
+  model, models,
+  currentSessionId, onSessionCreated,
+}: {
+  model: string;
+  models: ModelList;
+  currentSessionId: number | null;
+  onSessionCreated: (id: number) => void;
+}) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [enableThinking, setEnableThinking] = useState(false);
+
+  // 会话 ID ref（避免流式回调中的 stale closure）
+  const sessionIdRef = useRef<number | null>(currentSessionId);
+  sessionIdRef.current = currentSessionId;
 
   // 从 models 元数据判断当前模型的思考模式类型
   const modelEntry = models.llm?.[model];
@@ -909,6 +922,26 @@ export function ChatView({ model, models }: { model: string; models: ModelList }
   const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // 当 currentSessionId 变化时，加载历史消息
+  // 跳过条件：正在流式输出（避免清空正在生成的消息）
+  useEffect(() => {
+    if (!currentSessionId || streaming) {
+      if (!currentSessionId) setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    api.getSessionMessages(currentSessionId).then((data) => {
+      if (cancelled) return;
+      const restored: Msg[] = data.messages.map((m) => ({
+        id: uid(),
+        role: m.role as 'user' | 'assistant',
+        content: m.content,
+      }));
+      setMessages(restored);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentSessionId, streaming]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -972,6 +1005,19 @@ export function ChatView({ model, models }: { model: string; models: ModelList }
     const currentAttachment = attachedFile;
     setAttachedFile(null);
 
+    // 如果没有当前会话，自动创建
+    let activeSessionId = sessionIdRef.current;
+    if (!activeSessionId) {
+      try {
+        const session = await api.createSession(text.slice(0, 50) || '新对话', 'llm', model);
+        activeSessionId = session.id;
+        sessionIdRef.current = session.id;
+        onSessionCreated(session.id);
+      } catch {
+        // 创建会话失败不阻断聊天
+      }
+    }
+
     // 构建用户消息
     const userMsg: Msg = {
       id: uid(),
@@ -1011,7 +1057,7 @@ export function ChatView({ model, models }: { model: string; models: ModelList }
 
       let acc = '';
       let tokenRate: number | undefined;
-      for await (const event of api.chatCompletion(model, history, 2048, 0.7, imagePath, filePath, controller.signal, enableThinking)) {
+      for await (const event of api.chatCompletion(model, history, 2048, 0.7, imagePath, filePath, controller.signal, enableThinking, activeSessionId)) {
         if (event.type === 'content') {
           acc += event.text;
           const snap = acc;
@@ -1034,7 +1080,7 @@ export function ChatView({ model, models }: { model: string; models: ModelList }
       abortRef.current = null;
       setStreaming(false);
     }
-  }, [input, streaming, model, messages, attachedFile, enableThinking]);
+  }, [input, streaming, model, messages, attachedFile, enableThinking, onSessionCreated]);
 
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
@@ -1093,7 +1139,7 @@ export function ChatView({ model, models }: { model: string; models: ModelList }
       try {
         let acc = '';
         let tokenRate: number | undefined;
-        for await (const event of api.chatCompletion(model, history, 2048, 0.7, retryImagePath, retryFilePath, controller.signal, enableThinking)) {
+        for await (const event of api.chatCompletion(model, history, 2048, 0.7, retryImagePath, retryFilePath, controller.signal, enableThinking, sessionIdRef.current)) {
           if (event.type === 'content') {
             acc += event.text;
             const snap = acc;

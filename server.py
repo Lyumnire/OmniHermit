@@ -15,6 +15,7 @@ import logging
 import os
 import sys
 import tempfile
+import uuid
 import warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,7 +24,7 @@ from typing import Any
 import numpy as np
 import torch
 import uvicorn
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, HTTPException, UploadFile, File, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, Field
@@ -51,9 +52,10 @@ from core.scheduler import ModelScheduler
 from core.scanner import ModelScanner
 from core.updater import update_llama_cpp
 from core.image_describer import ImageDescriber
-from core.database import init_db, write_message_sync
+from core.database import init_db, write_message_sync, read_user_config_sync
 from engines.llm_engine import LLMEngine, EngineOutdatedError
-from api.auth_history import router as auth_history_router
+from api.auth_history import router as auth_history_router, SECRET_KEY, ALGORITHM
+from api.models_manager import router as models_manager_router
 
 
 def _lazy_import_image():
@@ -148,6 +150,31 @@ def ensure_modality(target: str, model_name: str) -> None:
         raise HTTPException(500, f"模型加载失败: {e}")
 
 
+def _extract_user_id(request) -> int | None:
+    """从请求的 Authorization header 中解析 user_id，无 token 或无效时返回 None。"""
+    try:
+        auth = request.headers.get("authorization", "")
+        if not auth.startswith("Bearer "):
+            return None
+        token = auth[7:]
+        from jose import jwt as _jwt
+        payload = _jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_sub": False})
+        return int(payload.get("sub"))
+    except Exception:
+        return None
+
+
+def _get_user_config(user_id: int | None, *keys: str) -> dict[str, str]:
+    """从数据库读取用户配置。user_id 为 None 或读取失败时返回空 dict。"""
+    if user_id is None:
+        return {}
+    try:
+        config = read_user_config_sync(user_id)
+        return {k: config[k] for k in keys if k in config}
+    except Exception:
+        return {}
+
+
 async def _persist_message(
     session_id: int,
     role: str,
@@ -208,6 +235,7 @@ app.add_middleware(
 
 # 挂载认证与历史路由
 app.include_router(auth_history_router)
+app.include_router(models_manager_router)
 
 
 # ------------------------------------------------------------------
@@ -322,10 +350,16 @@ async def get_status():
 # ------------------------------------------------------------------
 
 @app.post("/api/chat/completions")
-async def chat_completions(req: ChatRequest):
+async def chat_completions(req: ChatRequest, request: Request):
     """LLM 聊天接口，兼容 OpenAI Chat Completions 格式。"""
     ensure_modality("llm", req.model)
     engine = _get_engine("llm")
+
+    # 读取用户配置覆盖默认参数
+    user_id = _extract_user_id(request)
+    user_cfg = _get_user_config(user_id, "llm_temperature", "llm_top_p", "llm_max_tokens")
+    effective_temperature = float(user_cfg.get("llm_temperature", str(req.temperature)))
+    effective_max_tokens = int(user_cfg.get("llm_max_tokens", str(req.max_tokens)))
 
     # 提取最后一条用户消息
     user_message = ""
@@ -379,8 +413,8 @@ async def chat_completions(req: ChatRequest):
                     for chunk in engine.generate(
                         req.messages,
                         file_path=effective_file if (getattr(engine, "_has_vision", False) or (effective_file and Path(effective_file).suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"})) else None,
-                        max_new_tokens=req.max_tokens,
-                        temperature=req.temperature,
+                        max_new_tokens=effective_max_tokens,
+                        temperature=effective_temperature,
                         enable_thinking=req.enable_thinking,
                     ):
                         _asyncio.run_coroutine_threadsafe(queue.put(chunk), loop)
@@ -451,8 +485,8 @@ async def chat_completions(req: ChatRequest):
         for chunk in engine.generate(
             req.messages,
             file_path=effective_file if (getattr(engine, "_has_vision", False) or (effective_file and Path(effective_file).suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif"})) else None,
-            max_new_tokens=req.max_tokens,
-            temperature=req.temperature,
+            max_new_tokens=effective_max_tokens,
+            temperature=effective_temperature,
             enable_thinking=req.enable_thinking,
         ):
             full_text += chunk
@@ -474,7 +508,7 @@ async def chat_completions(req: ChatRequest):
 # ------------------------------------------------------------------
 
 @app.post("/api/generate/image")
-async def generate_image(req: ImageRequest):
+async def generate_image(req: ImageRequest, request: Request):
     """文生图接口，返回 base64 编码的 PNG。"""
     import traceback as _tb
     from PIL import Image
@@ -493,15 +527,19 @@ async def generate_image(req: ImageRequest):
 
     engine = _get_engine("image")
 
+    # 读取用户配置覆盖默认参数
+    user_id = _extract_user_id(request)
+    user_cfg = _get_user_config(user_id, "img_steps", "img_cfg", "img_width", "img_height", "img_sampler")
+
     try:
         image, actual_seed = engine.generate(
             prompt=req.prompt,
             negative_prompt=req.negative_prompt,
-            num_inference_steps=req.num_inference_steps,
-            width=req.width,
-            height=req.height,
-            guidance_scale=req.guidance_scale,
-            sampler=req.sampler,
+            num_inference_steps=int(user_cfg.get("img_steps", str(req.num_inference_steps))),
+            width=int(user_cfg.get("img_width", str(req.width))),
+            height=int(user_cfg.get("img_height", str(req.height))),
+            guidance_scale=float(user_cfg.get("img_cfg", str(req.guidance_scale))),
+            sampler=user_cfg.get("img_sampler", req.sampler),
             seed=req.seed,
         )
     except Exception as e:
@@ -513,11 +551,18 @@ async def generate_image(req: ImageRequest):
     image.save(buf, format="PNG")
     b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
 
-    logger.info("[图片生成] 成功: %dx%d, seed=%d, base64 长度 %d", image.width, image.height, actual_seed, len(b64))
+    # 保存图片到持久目录
+    _gen_dir = _PROJECT_ROOT / "data" / "generated" / "images"
+    _gen_dir.mkdir(parents=True, exist_ok=True)
+    img_filename = f"img_{uuid.uuid4().hex[:12]}.png"
+    img_path = _gen_dir / img_filename
+    image.save(str(img_path), format="PNG")
+    logger.info("[图片生成] 成功: %dx%d, seed=%d, 已保存 %s", image.width, image.height, actual_seed, img_path)
 
-    # 持久化消息
+    # 持久化消息（存路径而非 base64）
     await _persist_message(req.session_id, "user", req.prompt)
     await _persist_message(req.session_id, "assistant", "[图片]", {
+        "image_path": f"/api/generated/images/{img_filename}",
         "width": image.width,
         "height": image.height,
         "seed": actual_seed,
@@ -537,7 +582,7 @@ async def generate_image(req: ImageRequest):
 
 
 @app.post("/api/generate/image/stream")
-async def generate_image_stream(req: ImageRequest):
+async def generate_image_stream(req: ImageRequest, request: Request):
     """文生图流式接口，逐步返回进度和预览图。
 
     原理：pipeline 在后台线程中运行，on_step 回调将进度推入 queue，
@@ -563,6 +608,15 @@ async def generate_image_stream(req: ImageRequest):
     engine = _get_engine("image")
     q: queue.Queue = queue.Queue()
 
+    # 读取用户配置覆盖默认参数
+    user_id = _extract_user_id(request)
+    user_cfg = _get_user_config(user_id, "img_steps", "img_cfg", "img_width", "img_height", "img_sampler")
+    eff_steps = int(user_cfg.get("img_steps", str(req.num_inference_steps)))
+    eff_cfg = float(user_cfg.get("img_cfg", str(req.guidance_scale)))
+    eff_width = int(user_cfg.get("img_width", str(req.width)))
+    eff_height = int(user_cfg.get("img_height", str(req.height)))
+    eff_sampler = user_cfg.get("img_sampler", req.sampler)
+
     def _run_generation():
         """后台线程：运行 pipeline，回调推进度到 queue。"""
         def on_step(step: int, total: int, preview_b64: str | None):
@@ -572,11 +626,11 @@ async def generate_image_stream(req: ImageRequest):
             image, actual_seed = engine.generate_streaming(
                 prompt=req.prompt,
                 negative_prompt=req.negative_prompt,
-                num_inference_steps=req.num_inference_steps,
-                width=req.width,
-                height=req.height,
-                guidance_scale=req.guidance_scale,
-                sampler=req.sampler,
+                num_inference_steps=eff_steps,
+                width=eff_width,
+                height=eff_height,
+                guidance_scale=eff_cfg,
+                sampler=eff_sampler,
                 seed=req.seed,
                 on_step=on_step,
             )
@@ -605,10 +659,20 @@ async def generate_image_stream(req: ImageRequest):
             if evt.get("type") == "complete":
                 complete_data = evt
             yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
-        # 持久化消息
+        # 持久化消息（保存图片到磁盘）
         await _persist_message(req.session_id, "user", req.prompt)
         if complete_data:
+            _gen_dir = _PROJECT_ROOT / "data" / "generated" / "images"
+            _gen_dir.mkdir(parents=True, exist_ok=True)
+            img_filename = f"img_{uuid.uuid4().hex[:12]}.png"
+            img_path = _gen_dir / img_filename
+            # 从 base64 解码并保存
+            import base64 as _b64
+            img_bytes = _b64.b64decode(complete_data.get("image", ""))
+            with open(img_path, "wb") as f:
+                f.write(img_bytes)
             await _persist_message(req.session_id, "assistant", "[图片]", {
+                "image_path": f"/api/generated/images/{img_filename}",
                 "width": complete_data.get("width"),
                 "height": complete_data.get("height"),
                 "seed": complete_data.get("seed"),
@@ -806,9 +870,7 @@ async def serve_video(path: str):
 @app.post("/api/generate/tts")
 async def generate_tts(req: TTSRequest):
     """TTS 接口，返回 WAV 音频。"""
-    import tempfile
     import traceback as _tb
-    import soundfile as sf
 
     logger.info(
         "[TTS] 收到请求: model=%r  text=%r  lang=%s  speed=%.2f  ref_audio=%s",
@@ -838,28 +900,99 @@ async def generate_tts(req: TTSRequest):
         logger.error("[TTS] 推理失败: %s\n%s", e, _tb.format_exc())
         raise HTTPException(500, f"语音合成失败: {type(e).__name__}: {e}")
 
-    # 写入临时 WAV 文件，确保浏览器能正确解码
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav", dir=tempfile.gettempdir())
-    sf.write(tmp.name, audio_np, sample_rate, format="WAV")
-    tmp.close()
+    # 构造 WAV 字节流（纯内存操作，不依赖文件系统）
+    import struct
+    from io import BytesIO
+
+    # 确保数据在 CPU + numpy float32 + 1D
+    if hasattr(audio_np, 'cpu'):
+        audio_np = audio_np.cpu()
+    if hasattr(audio_np, 'numpy'):
+        audio_np = audio_np.numpy()
+    if hasattr(audio_np, 'detach'):
+        audio_np = audio_np.detach()
+    audio_np = np.asarray(audio_np, dtype=np.float32).flatten()
+
+    logger.info("[TTS] 写入 WAV: dtype=%s shape=%s min=%.4f max=%.4f sr=%d",
+                audio_np.dtype, audio_np.shape, audio_np.min(), audio_np.max(), sample_rate)
+
+    # 转为 int16 PCM
+    audio_int16 = (audio_np * 32767).clip(-32768, 32767).astype(np.int16)
+    pcm_data = audio_int16.tobytes()
+
+    # 在内存中构造完整 WAV 文件
+    buf = BytesIO()
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + len(pcm_data)))
+    buf.write(b"WAVE")
+    buf.write(b"fmt ")
+    buf.write(struct.pack("<I", 16))
+    buf.write(struct.pack("<H", 1))       # PCM format
+    buf.write(struct.pack("<H", 1))       # mono
+    buf.write(struct.pack("<I", sample_rate))
+    buf.write(struct.pack("<I", sample_rate * 2))  # byte rate
+    buf.write(struct.pack("<H", 2))       # block align
+    buf.write(struct.pack("<H", 16))      # bits per sample
+    buf.write(b"data")
+    buf.write(struct.pack("<I", len(pcm_data)))
+    buf.write(pcm_data)
+    wav_bytes = buf.getvalue()
+    buf.close()
+
+    logger.info("[TTS] WAV 内存构造完成: %d bytes", len(wav_bytes))
 
     logger.info("[TTS] ✓ 合成完成（%.2f秒 / %dHz）", len(audio_np) / sample_rate, sample_rate)
+
+    # 保存音频到持久目录
+    _gen_dir = _PROJECT_ROOT / "data" / "generated" / "audio"
+    _gen_dir.mkdir(parents=True, exist_ok=True)
+    audio_filename = f"tts_{uuid.uuid4().hex[:12]}.wav"
+    audio_path = _gen_dir / audio_filename
+    with open(audio_path, "wb") as f:
+        f.write(wav_bytes)
 
     # 持久化消息
     await _persist_message(req.session_id, "user", req.text)
     await _persist_message(req.session_id, "assistant", "[语音]", {
-        "audio_path": tmp.name,
+        "audio_path": f"/api/generated/audio/{audio_filename}",
         "sample_rate": sample_rate,
         "language": req.language,
         "speed": req.speed,
         "voice_preset": req.voice_preset,
     })
 
-    return FileResponse(
-        path=tmp.name,
-        media_type="audio/wav",
-        filename="output.wav",
-    )
+    # 返回 base64 编码的 WAV（与文生图一致，避免文件传输问题）
+    audio_b64 = base64.b64encode(wav_bytes).decode("utf-8")
+    logger.info("[TTS] 返回 base64: %d bytes → %d chars", len(wav_bytes), len(audio_b64))
+
+    return {
+        "audio": audio_b64,
+        "sample_rate": sample_rate,
+        "duration": len(audio_np) / sample_rate,
+        "format": "wav",
+    }
+
+
+# ------------------------------------------------------------------
+# 路由：生成文件服务（图片 / 音频）
+# ------------------------------------------------------------------
+
+@app.get("/api/generated/images/{filename}")
+async def serve_generated_image(filename: str):
+    """提供生成的图片文件。"""
+    path = _PROJECT_ROOT / "data" / "generated" / "images" / filename
+    if not path.exists():
+        raise HTTPException(404, "图片不存在")
+    return FileResponse(path=path, media_type="image/png")
+
+
+@app.get("/api/generated/audio/{filename}")
+async def serve_generated_audio(filename: str):
+    """提供生成的音频文件。"""
+    path = _PROJECT_ROOT / "data" / "generated" / "audio" / filename
+    if not path.exists():
+        raise HTTPException(404, "音频不存在")
+    return FileResponse(path=path, media_type="audio/wav")
 
 
 # ------------------------------------------------------------------
