@@ -398,7 +398,7 @@ def create_ui() -> gr.Blocks:
             yield gr.update(value=None)
 
             assert _image_engine is not None
-            image = _image_engine.generate(
+            image, _seed = _image_engine.generate(
                 prompt=prompt,
                 negative_prompt=neg or "",
                 num_inference_steps=int(steps),

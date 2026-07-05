@@ -379,7 +379,7 @@ def create_gradio_app(
 
             engine = _engines["image"]
             assert engine is not None
-            image = engine.generate(
+            image, _seed = engine.generate(
                 prompt=prompt,
                 negative_prompt=neg or "",
                 num_inference_steps=int(steps),
