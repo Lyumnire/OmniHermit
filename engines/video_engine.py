@@ -227,6 +227,8 @@ class VideoEngine(BaseModelEngine):
                 logger.info("[VideoEngine] 直接加载到 GPU")
 
         return pipe
+
+    def _supports_image_input(self) -> bool:
         """检查当前 pipeline 是否支持 image 参数（图生视频）。"""
         if self._pipeline is None:
             return False
