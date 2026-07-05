@@ -857,12 +857,21 @@ async def generate_video(req: VideoRequest):
 @app.get("/api/video/serve")
 async def serve_video(path: str):
     """提供生成的视频文件下载/播放。"""
-    if not os.path.exists(path):
+    import tempfile
+    
+    # 防止路径遍历：确保文件位于临时目录中
+    abs_path = os.path.abspath(path)
+    abs_temp_dir = os.path.abspath(tempfile.gettempdir())
+    if not abs_path.startswith(abs_temp_dir):
+        raise HTTPException(403, "非法访问：只能读取临时目录内的视频")
+        
+    if not os.path.exists(abs_path):
         raise HTTPException(404, "视频文件不存在")
-    if not path.endswith(".mp4"):
+    if not abs_path.endswith(".mp4"):
         raise HTTPException(400, "仅支持 mp4 文件")
+        
     return FileResponse(
-        path=path,
+        path=abs_path,
         media_type="video/mp4",
         filename="output.mp4",
     )
