@@ -388,6 +388,11 @@ async def chat_completions(req: ChatRequest, request: Request):
                 user_message = ImageDescriber.describe_to_prompt(
                     effective_file, user_message,
                 )
+                # 同步更新 req.messages，确保图片描述传入推理引擎
+                for msg in reversed(req.messages):
+                    if msg.get("role") == "user":
+                        msg["content"] = user_message
+                        break
         else:
             # 文档文件：由 LLMEngine 内部提取文本注入 prompt
             # 这里不处理，传给 engine.generate 的 file_path 参数
