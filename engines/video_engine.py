@@ -220,8 +220,17 @@ class VideoEngine(BaseModelEngine):
             vram_gb = vram_bytes / (1024 ** 3)
             logger.info("[VideoEngine] 探测到物理显存: %.1f GB", vram_gb)
             
-            # 14GB 是个安全分水岭，大于等于该容量的可以使用 model_cpu_offload（速度成倍提升）
-            if vram_gb >= 14.0:
+            import psutil
+            ram_gb = psutil.virtual_memory().available / (1024 ** 3)
+            logger.info("[VideoEngine] 探测到可用系统内存: %.1f GB", ram_gb)
+
+            # 视频模型往往体积庞大 (10GB-16GB)。
+            # Offload 的本质是将模型放在系统内存 (RAM) 中，用到时再搬入显存 (VRAM)。
+            # 如果用户的显存极大 (>= 18GB)，足以塞下整个模型，且系统内存吃紧时，直接塞进显存是最佳选择！
+            if vram_gb >= 18.0:
+                pipe = pipe.to(device)
+                logger.info("[VideoEngine] 显存极度充裕 (>=18GB)，放弃 Offload 直接全量加载到 GPU，释放系统内存压力！")
+            elif vram_gb >= 14.0:
                 pipe.enable_model_cpu_offload()
                 logger.info("[VideoEngine] 显存充裕 (>=14GB)，已启用 model_cpu_offload (速度快)")
             else:
