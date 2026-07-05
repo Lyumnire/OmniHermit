@@ -198,13 +198,15 @@ def read_user_config_sync(user_id: int) -> dict[str, str]:
     """同步读取用户所有配置 KV。"""
     import sqlalchemy as _sa
     sync_engine = _get_sync_engine()
-    with sync_engine.connect() as conn:
-        result = conn.execute(
-            _sa.text("SELECT config_key, config_value FROM user_config WHERE user_id = :uid"),
-            {"uid": user_id},
-        )
-        return {row[0]: row[1] for row in result}
-    sync_engine.dispose()
+    try:
+        with sync_engine.connect() as conn:
+            result = conn.execute(
+                _sa.text("SELECT config_key, config_value FROM user_config WHERE user_id = :uid"),
+                {"uid": user_id},
+            )
+            return {row[0]: row[1] for row in result}
+    finally:
+        sync_engine.dispose()
 
 
 def write_user_config_sync(user_id: int, configs: dict[str, str]) -> None:
