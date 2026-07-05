@@ -92,6 +92,18 @@ _webui_enabled: bool = False
 _webui_mounted: bool = False
 
 
+# ------------------------------------------------------------------
+# 全局推理锁（保护显存与模型加载安全）
+# ------------------------------------------------------------------
+
+_inference_lock: asyncio.Lock | None = None
+
+def get_inference_lock() -> asyncio.Lock:
+    global _inference_lock
+    if _inference_lock is None:
+        _inference_lock = asyncio.Lock()
+    return _inference_lock
+
 def _get_engine(modality: str) -> Any:
     """从调度器获取指定模态的引擎实例。"""
     if scheduler is None:
@@ -352,8 +364,10 @@ async def get_status():
 @app.post("/api/chat/completions")
 async def chat_completions(req: ChatRequest, request: Request):
     """LLM 聊天接口，兼容 OpenAI Chat Completions 格式。"""
-    ensure_modality("llm", req.model)
-    engine = _get_engine("llm")
+    async with get_inference_lock():
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, lambda: ensure_modality("llm", req.model))
+        engine = _get_engine("llm")
 
     # 读取用户配置覆盖默认参数
     user_id = _extract_user_id(request)
@@ -829,17 +843,19 @@ async def upload_file(file: UploadFile = File(...)):
 @app.post("/api/generate/video")
 async def generate_video(req: VideoRequest):
     """视频生成接口，返回生成的 mp4 文件路径。"""
-    ensure_modality("video", req.model)
-    engine = _get_engine("video")
+    async with get_inference_lock():
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, lambda: ensure_modality("video", req.model))
+        engine = _get_engine("video")
 
-    video_path = engine.generate(
-        prompt=req.prompt,
-        image_path=req.image_path,
-        num_frames=req.num_frames,
-        num_inference_steps=req.num_inference_steps,
-        guidance_scale=req.guidance_scale,
-        fps=req.fps,
-    )
+        video_path = engine.generate(
+            prompt=req.prompt,
+            image_path=req.image_path,
+            num_frames=req.num_frames,
+            num_inference_steps=req.num_inference_steps,
+            guidance_scale=req.guidance_scale,
+            fps=req.fps,
+        )
 
     # 持久化消息
     await _persist_message(req.session_id, "user", req.prompt)
@@ -892,21 +908,21 @@ async def generate_tts(req: TTSRequest):
     )
 
     try:
-        ensure_modality("tts", req.model)
-    except Exception as e:
-        logger.error("[TTS] ensure_modality 失败: %s\n%s", e, _tb.format_exc())
-        raise HTTPException(500, f"模型加载失败: {e}")
-
-    engine = _get_engine("tts")
-
-    try:
-        sample_rate, audio_np = engine.generate(
-            text=req.text,
-            language=req.language,
-            speed=req.speed,
-            voice_preset=req.voice_preset,
-            ref_audio_path=req.ref_audio_path,
-        )
+        async with get_inference_lock():
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(None, lambda: ensure_modality("tts", req.model))
+            engine = _get_engine("tts")
+            
+            sample_rate, audio_np = await loop.run_in_executor(
+                None,
+                lambda: engine.generate(
+                    text=req.text,
+                    language=req.language,
+                    speed=req.speed,
+                    voice_preset=req.voice_preset,
+                    ref_audio_path=req.ref_audio_path,
+                )
+            )
     except ValueError as e:
         logger.warning("[TTS] 参数错误: %s", e)
         raise HTTPException(400, str(e))
