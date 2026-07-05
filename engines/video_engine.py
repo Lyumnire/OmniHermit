@@ -121,7 +121,8 @@ class VideoEngine(BaseModelEngine):
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        logger.info("[VideoEngine] ✓ 模型已卸载，显存已释放")
+            torch.cuda.ipc_collect()
+        logger.info("[VideoEngine] ✓ 模型已卸载，显存及碎片已清理")
 
     def generate(
         self,
@@ -213,15 +214,15 @@ class VideoEngine(BaseModelEngine):
 
         gc.collect()
 
-        # 逐层 CPU offload：每层独立搬到 GPU → 用完立刻搬回
-        # 峰值 VRAM ≈ 单层大小（远小于整个组件），最省显存
+        # 针对 20G 显存优化：优先使用 model_cpu_offload (按组件搬运，速度较快)
+        # 失败后再降级为 sequential_cpu_offload (按层搬运，速度极慢但显存最省)
         try:
-            pipe.enable_sequential_cpu_offload()
-            logger.info("[VideoEngine] 已启用 sequential_cpu_offload（峰值显存最低）")
+            pipe.enable_model_cpu_offload()
+            logger.info("[VideoEngine] 已启用 model_cpu_offload（速度快，适合大部分显卡）")
         except Exception:
             try:
-                pipe.enable_model_cpu_offload()
-                logger.info("[VideoEngine] 已启用 model_cpu_offload")
+                pipe.enable_sequential_cpu_offload()
+                logger.info("[VideoEngine] 已降级为 sequential_cpu_offload（峰值显存最低，但速度慢）")
             except Exception:
                 pipe = pipe.to(device)
                 logger.info("[VideoEngine] 直接加载到 GPU")
