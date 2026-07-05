@@ -286,13 +286,7 @@ export const api = {
       }),
     });
     if (!res.ok) throw new Error(`TTS ${res.status}: ${await res.text()}`);
-    // 后端返回 base64 JSON，解码为 Blob
-    const data = await res.json();
-    const b64 = data.audio;
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return new Blob([bytes], { type: 'audio/wav' });
+    return res.blob();
   },
 
   /** 上传音频文件（参考音频），返回服务端路径 */

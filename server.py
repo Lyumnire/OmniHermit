@@ -991,16 +991,14 @@ async def generate_tts(req: TTSRequest):
         "voice_preset": req.voice_preset,
     })
 
-    # 返回 base64 编码的 WAV（与文生图一致，避免文件传输问题）
-    audio_b64 = base64.b64encode(wav_bytes).decode("utf-8")
-    logger.info("[TTS] 返回 base64: %d bytes → %d chars", len(wav_bytes), len(audio_b64))
+    # 返回文件流，利用 FastAPI 原生能力支持 Range 分块传输，极大降低内存占用
+    logger.info("[TTS] 返回音频文件流: %s", audio_path)
 
-    return {
-        "audio": audio_b64,
-        "sample_rate": sample_rate,
-        "duration": len(audio_np) / sample_rate,
-        "format": "wav",
-    }
+    return FileResponse(
+        path=audio_path,
+        media_type="audio/wav",
+        filename=audio_filename,
+    )
 
 
 # ------------------------------------------------------------------
