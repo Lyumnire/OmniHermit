@@ -214,18 +214,22 @@ class VideoEngine(BaseModelEngine):
 
         gc.collect()
 
-        # 针对 20G 显存优化：优先使用 model_cpu_offload (按组件搬运，速度较快)
-        # 失败后再降级为 sequential_cpu_offload (按层搬运，速度极慢但显存最省)
+        # 动态探测物理显存，分配最优卸载策略，适配所有主流消费级显卡
         try:
-            pipe.enable_model_cpu_offload()
-            logger.info("[VideoEngine] 已启用 model_cpu_offload（速度快，适合大部分显卡）")
-        except Exception:
-            try:
+            vram_bytes = torch.cuda.get_device_properties(device).total_memory
+            vram_gb = vram_bytes / (1024 ** 3)
+            logger.info("[VideoEngine] 探测到物理显存: %.1f GB", vram_gb)
+            
+            # 14GB 是个安全分水岭，大于等于该容量的可以使用 model_cpu_offload（速度成倍提升）
+            if vram_gb >= 14.0:
+                pipe.enable_model_cpu_offload()
+                logger.info("[VideoEngine] 显存充裕 (>=14GB)，已启用 model_cpu_offload (速度快)")
+            else:
                 pipe.enable_sequential_cpu_offload()
-                logger.info("[VideoEngine] 已降级为 sequential_cpu_offload（峰值显存最低，但速度慢）")
-            except Exception:
-                pipe = pipe.to(device)
-                logger.info("[VideoEngine] 直接加载到 GPU")
+                logger.info("[VideoEngine] 显存受限 (<14GB)，已启用 sequential_cpu_offload (极省显存，防 OOM)")
+        except Exception as e:
+            logger.warning("[VideoEngine] 显存探测或 Offload 挂载失败，将直接加载到 GPU: %s", e)
+            pipe = pipe.to(device)
 
         return pipe
 

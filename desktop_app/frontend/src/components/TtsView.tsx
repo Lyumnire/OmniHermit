@@ -1137,16 +1137,79 @@ function EmptyState({
 }
 
 // ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// Bubble — TTS 对话气泡
+// ------------------------------------------------------------------
+
+const Bubble = memo(function Bubble({
+  role, content, isPending
+}: {
+  role: 'user' | 'assistant';
+  content?: React.ReactNode;
+  isPending?: boolean;
+}) {
+  const isUser = role === 'user';
+
+  if (isUser) {
+    return (
+      <div className="w-full flex justify-end msg-enter mb-6">
+        <div
+          style={{
+            maxWidth: '80%',
+            background: '#e2e8f0',
+            color: '#1e293b',
+            borderRadius: '24px',
+            padding: '10px 20px',
+            fontSize: '15px',
+            lineHeight: '1.6',
+            wordBreak: 'break-word',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {content}
+        </div>
+      </div>
+    );
+  }
+
+  // Assistant Bubble
+  return (
+    <div className="w-full flex justify-start msg-enter mb-6">
+      <div style={{ maxWidth: '80%', minWidth: '320px' }}>
+        {isPending ? (
+          <div
+            style={{
+              display: 'flex', alignItems: 'center', gap: '10px',
+              padding: '16px 18px',
+              background: 'rgba(255,255,255,0.5)',
+              borderRadius: '16px',
+              border: '1px solid rgba(148,163,184,0.1)',
+              boxShadow: '0 4px 24px rgba(0,0,0,0.02)',
+            }}
+          >
+            <Loader2 size={16} className="animate-spin" style={{ color: '#64748b' }} />
+            <span style={{ fontSize: '13px', color: '#64748b' }}>正在为您合成声音...</span>
+          </div>
+        ) : (
+          content
+        )}
+      </div>
+    </div>
+  );
+});
+
+// ------------------------------------------------------------------
 // HistoryState — 音频列表 + 沉底输入框
 // ------------------------------------------------------------------
 
 function HistoryState({
-  history, generating, language, speed, refAudio, error,
+  history, generating, pendingText, language, speed, refAudio, error,
   onLanguageChange, onSpeedChange, onRefAudioUpload, onRefAudioRemove,
   onSend, currentInput, onInputChange, scrollRef,
 }: {
   history: TtsHistoryItem[];
   generating: boolean;
+  pendingText: string;
   language: string;
   speed: number;
   refAudio: RefAudio | null;
@@ -1164,10 +1227,19 @@ function HistoryState({
     <div className="flex-1 flex flex-col min-h-0">
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="w-full flex justify-center">
-          <div style={{ width: '100%', maxWidth: '720px', padding: '56px 24px 32px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ width: '100%', maxWidth: '800px', padding: '56px 24px 32px', display: 'flex', flexDirection: 'column' }}>
             {history.map((item) => (
-              <AudioCard key={item.id} item={item} />
+              <div key={item.id}>
+                <Bubble role="user" content={item.text} />
+                <Bubble role="assistant" content={<AudioCard item={item} />} />
+              </div>
             ))}
+            {generating && pendingText && (
+              <div key="pending">
+                <Bubble role="user" content={pendingText} />
+                <Bubble role="assistant" isPending={true} />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1207,6 +1279,7 @@ export function TtsView({
 }) {
   const [history, setHistory] = useState<TtsHistoryItem[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [pendingText, setPendingText] = useState('');
   const [input, setInput] = useState('');
   const [language, setLanguage] = useState('zh');
   const [speed, setSpeed] = useState(1.0);
@@ -1306,6 +1379,7 @@ export function TtsView({
     }
 
     setGenerating(true);
+    setPendingText(text);
     setInput('');
 
     try {
@@ -1341,6 +1415,7 @@ export function TtsView({
       console.error('[TTS] 生成失败:', err);
     } finally {
       setGenerating(false);
+      setPendingText('');
     }
   }, [input, generating, model, language, speed, refAudio, onSessionCreated]);
 
@@ -1361,5 +1436,5 @@ export function TtsView({
 
   return history.length === 0 && !generating
     ? <EmptyState {...shared} />
-    : <HistoryState {...shared} history={history} scrollRef={scrollRef} />;
+    : <HistoryState {...shared} history={history} pendingText={pendingText} scrollRef={scrollRef} />;
 }
