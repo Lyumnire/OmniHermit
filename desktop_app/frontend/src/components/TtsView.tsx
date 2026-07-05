@@ -1152,7 +1152,7 @@ const Bubble = memo(function Bubble({
 
   if (isUser) {
     return (
-      <div className="w-full flex justify-end msg-enter mb-6">
+      <div className="w-full flex justify-end msg-enter">
         <div
           style={{
             maxWidth: '80%',
@@ -1174,7 +1174,7 @@ const Bubble = memo(function Bubble({
 
   // Assistant Bubble
   return (
-    <div className="w-full flex justify-start msg-enter mb-6">
+    <div className="w-full flex justify-start msg-enter">
       <div style={{ maxWidth: '80%', minWidth: '320px' }}>
         {isPending ? (
           <div
@@ -1227,15 +1227,15 @@ function HistoryState({
     <div className="flex-1 flex flex-col min-h-0">
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div className="w-full flex justify-center">
-          <div style={{ width: '100%', maxWidth: '800px', padding: '56px 24px 32px', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ width: '100%', maxWidth: '720px', padding: '32px 24px 32px', display: 'flex', flexDirection: 'column', gap: '40px' }}>
             {history.map((item) => (
-              <div key={item.id}>
+              <div key={item.id} style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
                 <Bubble role="user" content={item.text} />
                 <Bubble role="assistant" content={<AudioCard item={item} />} />
               </div>
             ))}
             {generating && pendingText && (
-              <div key="pending">
+              <div key="pending" style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
                 <Bubble role="user" content={pendingText} />
                 <Bubble role="assistant" isPending={true} />
               </div>
@@ -1305,17 +1305,24 @@ export function TtsView({
     let cancelled = false;
     api.getSessionMessages(currentSessionId).then((data) => {
       if (cancelled) return;
-      const restored: TtsHistoryItem[] = data.messages
-        .filter((m) => m.role === 'assistant' && m.metadata?.audio_path)
-        .map((m) => ({
-          id: uid(),
-          text: m.content,
-          language: (m.metadata?.language as string) || 'zh',
-          speed: (m.metadata?.speed as number) || 1.0,
-          audioUrl: (m.metadata?.audio_path as string) || '',
-          refAudioName: undefined,
-          timestamp: m.created_at ? new Date(m.created_at).getTime() : Date.now(),
-        }));
+      const restored: TtsHistoryItem[] = [];
+      const { messages } = data;
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i];
+        if (m.role === 'assistant' && m.metadata?.audio_path) {
+          // 向上找最近的 user 消息提取提示词，避免显示 '[语音]'
+          const userMsg = i > 0 && messages[i - 1].role === 'user' ? messages[i - 1] : null;
+          restored.push({
+            id: uid(),
+            text: userMsg ? userMsg.content : m.content,
+            language: (m.metadata.language as string) || 'zh',
+            speed: (m.metadata.speed as number) || 1.0,
+            audioUrl: (m.metadata.audio_path as string) || '',
+            refAudioName: undefined,
+            timestamp: m.created_at ? new Date(m.created_at).getTime() : Date.now(),
+          });
+        }
+      }
       setHistory(restored);
     }).catch(() => {});
     return () => { cancelled = true; };
