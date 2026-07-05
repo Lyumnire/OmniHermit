@@ -338,9 +338,3 @@ async def delete_model(
     return {"message": f"已删除: {target.name}"}
 
 
-@router.post("/refresh")
-async def refresh_models(
-    user: User = Depends(get_current_user),
-):
-    """触发模型列表刷新。"""
-    return {"message": "请刷新页面以查看最新模型列表"}
