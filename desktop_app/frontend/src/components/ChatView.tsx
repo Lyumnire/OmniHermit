@@ -204,11 +204,11 @@ const Bubble = memo(function Bubble({ msg, onCopy, onRetry, enableThinking }: { 
               onMouseLeave={(e) => { if (!thinkingOpen) e.currentTarget.style.background = 'transparent'; }}
             >
               {parsed.isThinking ? (
-                <Loader2 size={14} className="animate-spin" style={{ color: '#3b82f6', flexShrink: 0 }} />
+                <Loader2 size={14} className="animate-spin" style={{ color: '#1e293b', flexShrink: 0 }} />
               ) : (
                 <Brain size={14} style={{ color: '#94a3b8', flexShrink: 0 }} />
               )}
-              <span style={{ fontSize: '13px', color: parsed.isThinking ? '#3b82f6' : '#94a3b8', fontWeight: 500 }}>
+              <span style={{ fontSize: '13px', color: parsed.isThinking ? '#1e293b' : '#94a3b8', fontWeight: 500 }}>
                 {parsed.isThinking ? '正在深入思考...' : '查看思考过程'}
               </span>
               <ChevronDown
@@ -228,7 +228,7 @@ const Bubble = memo(function Bubble({ msg, onCopy, onRetry, enableThinking }: { 
             >
               <div
                 style={{
-                  borderLeft: '2px solid #3b82f6',
+                  borderLeft: '2px solid #1e293b',
                   marginLeft: '6px',
                   padding: '8px 12px',
                   marginBottom: '12px',
@@ -619,68 +619,75 @@ function InputPill({
             >
               <Plus size={18} strokeWidth={2} />
             </button>
-            {/* 思考模式开关 — 根据 thinkingType 决定状态 */}
-            {(thinkingType === 'controllable' || thinkingType === 'forced') && (
+            {/* 右侧：思考开关 + 发送按钮 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {(thinkingType === 'controllable' || thinkingType === 'forced') && (
+                <>
+                  <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 500, flexShrink: 0, userSelect: 'none' }}>
+                    思考
+                  </span>
+                  <button
+                    type="button"
+                    onClick={thinkingType === 'controllable' ? onToggleThinking : undefined}
+                    disabled={thinkingType === 'forced'}
+                    style={{
+                      flexShrink: 0,
+                      height: '28px',
+                      padding: '0',
+                      borderRadius: '14px',
+                      border: 'none',
+                      cursor: thinkingType === 'forced' ? 'not-allowed' : 'pointer',
+                      background: (thinkingType === 'forced' || enableThinking) ? '#1e293b' : '#e2e8f0',
+                      transition: 'background 0.2s ease',
+                      display: 'flex',
+                      alignItems: 'center',
+                      position: 'relative',
+                      width: '48px',
+                      opacity: thinkingType === 'forced' ? 0.7 : 1,
+                    }}
+                    title={
+                      thinkingType === 'forced'
+                        ? '该模型为原生推理模型，必须思考'
+                        : enableThinking ? '思考模式：开' : '思考模式：关'
+                    }
+                  >
+                    <div style={{
+                      width: '22px',
+                      height: '22px',
+                      borderRadius: '50%',
+                      background: '#ffffff',
+                      position: 'absolute',
+                      top: '3px',
+                      left: (thinkingType === 'forced' || enableThinking) ? '23px' : '3px',
+                      transition: 'left 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+                    }} />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={thinkingType === 'controllable' ? onToggleThinking : undefined}
-                disabled={thinkingType === 'forced'}
                 style={{
                   flexShrink: 0,
-                  height: '28px',
-                  padding: '0',
-                  borderRadius: '14px',
-                  border: 'none',
-                  cursor: thinkingType === 'forced' ? 'not-allowed' : 'pointer',
-                  background: (thinkingType === 'forced' || enableThinking) ? '#3b82f6' : '#e2e8f0',
-                  transition: 'background 0.2s ease',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
                   display: 'flex',
                   alignItems: 'center',
-                  position: 'relative',
-                  width: '48px',
-                  opacity: thinkingType === 'forced' ? 0.7 : 1,
+                  justifyContent: 'center',
+                  border: 'none',
+                  cursor: canSend || streaming ? 'pointer' : 'not-allowed',
+                  background: streaming ? 'transparent' : canSend ? '#0f172a' : 'transparent',
+                  color: streaming ? '#f87171' : canSend ? '#ffffff' : '#cbd5e1',
+                  transition: 'all 0.2s ease',
+                  boxShadow: canSend && !streaming ? '0 2px 8px rgba(15,23,42,0.2)' : 'none',
                 }}
-                title={
-                  thinkingType === 'forced'
-                    ? '该模型为原生推理模型，必须思考'
-                    : enableThinking ? '思考模式：开' : '思考模式：关'
-                }
+                disabled={!canSend && !streaming}
+                onClick={streaming ? onStop : onSend}
               >
-                <div style={{
-                  width: '22px',
-                  height: '22px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  position: 'absolute',
-                  top: '3px',
-                  left: (thinkingType === 'forced' || enableThinking) ? '23px' : '3px',
-                  transition: 'left 0.2s ease',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
-                }} />
+                {streaming ? <Square size={14} /> : <ArrowUp size={16} strokeWidth={2.5} />}
               </button>
-            )}
-            <button
-              type="button"
-              style={{
-                flexShrink: 0,
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: 'none',
-                cursor: canSend || streaming ? 'pointer' : 'not-allowed',
-                background: streaming ? 'transparent' : canSend ? '#0f172a' : 'transparent',
-                color: streaming ? '#f87171' : canSend ? '#ffffff' : '#cbd5e1',
-                transition: 'all 0.2s ease',
-                boxShadow: canSend && !streaming ? '0 2px 8px rgba(15,23,42,0.2)' : 'none',
-              }}
-              disabled={!canSend && !streaming}
-              onClick={streaming ? onStop : onSend}
-            >
-              {streaming ? <Square size={14} /> : <ArrowUp size={16} strokeWidth={2.5} />}
-            </button>
+            </div>
           </div>
         )}
 
@@ -689,7 +696,11 @@ function InputPill({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             {/* 思考模式开关 — 根据 thinkingType 决定状态 */}
             {(thinkingType === 'controllable' || thinkingType === 'forced') && (
-              <button
+              <>
+                <span style={{ fontSize: '13px', color: enableThinking ? '#1e293b' : '#94a3b8', fontWeight: 500, flexShrink: 0, userSelect: 'none' }}>
+                  思考
+                </span>
+                <button
                 type="button"
                 onClick={thinkingType === 'controllable' ? onToggleThinking : undefined}
                 disabled={thinkingType === 'forced'}
@@ -700,7 +711,7 @@ function InputPill({
                   borderRadius: '14px',
                   border: 'none',
                   cursor: thinkingType === 'forced' ? 'not-allowed' : 'pointer',
-                  background: (thinkingType === 'forced' || enableThinking) ? '#3b82f6' : '#e2e8f0',
+                  background: (thinkingType === 'forced' || enableThinking) ? '#1e293b' : '#e2e8f0',
                   transition: 'background 0.2s ease',
                   display: 'flex',
                   alignItems: 'center',
@@ -726,6 +737,7 @@ function InputPill({
                   boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
                 }} />
               </button>
+              </>
             )}
           <button
             type="button"
@@ -937,6 +949,7 @@ export function ChatView({
         id: uid(),
         role: m.role as 'user' | 'assistant',
         content: m.content,
+        tokenRate: (m.metadata as any)?.tokens_per_second,
       }));
       setMessages(restored);
     }).catch(() => {});

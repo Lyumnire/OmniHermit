@@ -139,7 +139,7 @@ python main.py --webui              # FastAPI + Gradio 挂载在 /webui
 | POST | `/api/generate/image` | 文生图（返回 base64） |
 | POST | `/api/generate/image/stream` | 文生图流式（SSE） |
 | POST | `/api/generate/video` | 视频生成 |
-| POST | `/api/generate/tts` | TTS（返回 base64 JSON） |
+| POST | `/api/generate/tts` | TTS（返回 FileResponse 分块音频流） |
 | POST | `/api/upload` | 通用文件上传 |
 | POST | `/api/image/describe` | 图片转文字 |
 | POST | `/api/image/upload` | 图片上传 |

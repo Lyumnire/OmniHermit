@@ -390,17 +390,8 @@ function Header({
         </SelectContent>
       </Select>
 
-      {/* Right side: status + user */}
+      {/* Right side: user */}
       <div className="flex items-center gap-4">
-        {/* Status indicator */}
-        <div className="flex items-center gap-2 text-[12px] text-slate-400/80">
-          <div className="relative">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <div className="absolute inset-0 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping opacity-40" />
-          </div>
-          已连接
-        </div>
-
         {/* User avatar / Login button */}
         {user ? (
           <div ref={menuRef} style={{ position: 'relative' }}>

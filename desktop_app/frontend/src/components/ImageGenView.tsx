@@ -808,60 +808,61 @@ function ImageInputPill({
             >
               <Settings2 size={18} strokeWidth={2} />
             </button>
-            {/* 正向/反向切换 */}
-            <button
-              type="button"
-              onClick={onPromptModeSwitch}
-              style={{
-                flexShrink: 0,
-                height: '28px',
-                padding: '0 10px',
-                borderRadius: '14px',
-                border: 'none',
-                cursor: 'pointer',
-                background: 'transparent',
-                fontSize: '12px',
-                fontWeight: 500,
-                color: '#64748b',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                transition: 'all 0.15s',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(15,23,42,0.06)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'transparent';
-              }}
-              title={isPositive ? '当前：正向，点击切换到反向' : '当前：反向，点击切换到正向'}
-            >
-              {isPositive ? '正向' : '反向'}
-              <ChevronRight size={12} />
-            </button>
-            {/* 发送按钮 */}
-            <button
-              type="button"
-              style={{
-                flexShrink: 0,
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: 'none',
-                cursor: canSend || generating ? 'pointer' : 'not-allowed',
-                background: generating ? 'transparent' : canSend ? '#0f172a' : 'transparent',
-                color: generating ? '#f87171' : canSend ? '#ffffff' : '#cbd5e1',
-                transition: 'all 0.2s ease',
-                boxShadow: canSend && !generating ? '0 2px 8px rgba(15,23,42,0.2)' : 'none',
-              }}
-              disabled={!canSend && !generating}
-              onClick={onSend}
-            >
-              {generating ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.5} />}
-            </button>
+            {/* 右侧：正向/反向切换 + 发送按钮 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={onPromptModeSwitch}
+                style={{
+                  flexShrink: 0,
+                  height: '28px',
+                  padding: '0 10px',
+                  borderRadius: '14px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: 'transparent',
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  color: '#64748b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  transition: 'all 0.15s',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = 'rgba(15,23,42,0.06)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent';
+                }}
+                title={isPositive ? '当前：正向，点击切换到反向' : '当前：反向，点击切换到正向'}
+              >
+                {isPositive ? '正向' : '反向'}
+                <ChevronRight size={12} />
+              </button>
+              <button
+                type="button"
+                style={{
+                  flexShrink: 0,
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: 'none',
+                  cursor: canSend || generating ? 'pointer' : 'not-allowed',
+                  background: generating ? 'transparent' : canSend ? '#0f172a' : 'transparent',
+                  color: generating ? '#f87171' : canSend ? '#ffffff' : '#cbd5e1',
+                  transition: 'all 0.2s ease',
+                  boxShadow: canSend && !generating ? '0 2px 8px rgba(15,23,42,0.2)' : 'none',
+                }}
+                disabled={!canSend && !generating}
+                onClick={onSend}
+              >
+                {generating ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.5} />}
+              </button>
+            </div>
           </div>
         )}
 

@@ -31,9 +31,13 @@ try:
 except ImportError:
     pass
 
-# 2) PreTrainedConfig: 新版对缺失属性抛 AttributeError，旧版返回 None/默认值
+# 2) PretrainedConfig: 新版对缺失属性抛 AttributeError，旧版返回 None/默认值
+#    transformers 5.13 改名为 PretrainedConfig（小写 t）
 try:
-    from transformers import PreTrainedConfig as _PTC
+    try:
+        from transformers import PretrainedConfig as _PTC
+    except ImportError:
+        from transformers import PreTrainedConfig as _PTC
     _orig_getattr = _PTC.__getattr__ if hasattr(_PTC, '__getattr__') else None
 
     def _compat_getattr(self, key):
