@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import bcrypt as _bcrypt
 
 from core.database import User, Session, Message, UserConfig, get_db, get_user_config
+from core.jwt_secret import load_jwt_secret
 
 logger = logging.getLogger("auth_history")
 
@@ -32,7 +33,7 @@ logger = logging.getLogger("auth_history")
 # JWT 配置
 # ------------------------------------------------------------------
 
-SECRET_KEY = "omnihermit-secret-key-change-in-production"
+SECRET_KEY = load_jwt_secret()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24 * 30  # 30 天
 

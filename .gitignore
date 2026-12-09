@@ -99,6 +99,7 @@ desktop.ini
 # Database & runtime data
 # ---------------------------------------------------------------------------
 data/*.db
+data/.jwt_secret*
 data/generated/
 *.sqlite
 *.sqlite3
@@ -121,3 +122,13 @@ vs_BuildTools.exe
 
 # Stray pip output
 =*
+
+# Local document tooling and copyright materials (not application source)
+/.agents/
+/package.json
+/package-lock.json
+/skills-lock.json
+/*.docx
+/初稿/
+/软著/
+/软件著作权申请资料/

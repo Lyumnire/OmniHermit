@@ -93,6 +93,12 @@ OmniHermit/
 - CUDA-capable GPU (8GB+ VRAM recommended)
 - Visual Studio Build Tools (Windows, for llama-cpp-python compilation)
 
+### JWT Signing Secret
+
+The backend uses `OMNIHERMIT_JWT_SECRET` when it is set. For zero-configuration local use, the first backend start generates a cryptographically secure random secret in `data/.jwt_secret` and reuses it across restarts. This file is ignored by Git and must not be shared or committed.
+
+For external deployments, set `OMNIHERMIT_JWT_SECRET` to a unique random value of at least 32 bytes. Changing the signing secret invalidates all existing login tokens.
+
 ### Backend
 
 ```bash
